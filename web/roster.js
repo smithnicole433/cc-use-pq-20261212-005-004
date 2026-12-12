@@ -16,6 +16,29 @@ function timeline(data,nav) {
   return card(h(3,'上门 '+visits.day,{'data-day':visits.day}),list(tasks));
 }
 
+function quota(data) {
+  if(!data.capacity?.segments.length) return null;
+  const rows=data.capacity.segments.map(row=>{
+    const state=row.shortfall
+      ? p('额度被占：还需 '+row.shortfall+' W',{'data-quota-shortfall':row.shortfall,class:'error'})
+      : p('剩余 '+row.remaining+' W',{'data-quota-remaining':row.remaining});
+    const others=row.others??[];
+    const holders=others.length
+      ?[h(4,'已承诺住户'),list(others.map(holder=>
+        [p(holder.title+' · '+holder.power+' W · 已排 '+(holder.day??'—'),
+          {'data-quota-holder':holder.home})]))]
+      :[];
+    return [h(4,row.title),
+      p('楼栋额度 '+row.rating+' W · 已承诺 '+row.committed+' W · 可用 '+row.available+' W',
+        {'data-quota-available':row.available}),
+      p('本户需 '+row.required+' W'+(row.own?'（含本户既有 '+row.own+' W）':'')),
+      state,...holders];
+  });
+  return card(h(3,'楼栋共享回路',{'data-quota':data.capacity.building}),
+    p('同一栋楼的住户共用这段回路的额度；确认后新负荷计入已承诺。'),
+    list(rows));
+}
+
 export async function render(host,id,nav) {
   const data=await nav.request('roster');
   if(nav.signal.aborted) return;
@@ -43,7 +66,9 @@ export async function render(host,id,nav) {
       if(!nav.signal.aborted) progress.textContent=error.message;
     }
   }
+  const seat=quota(data);
   host.replaceChildren(h(2,'上门编排',{'data-roster':id,'data-revision':data.revision}),
+    ...(seat?[seat]:[]),
     ...(data.visits?[timeline(data,nav),
       bar(button('按房间查看交接',details,{'data-progress-open':true,class:'quiet'})),progress]:[]),
     ...(canChoose?[formNode]:[]),

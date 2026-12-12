@@ -106,3 +106,42 @@ test('Rollup outputs separate deferred files with consistent digests and request
   assert.match(address.headers.get('cache-control'),/immutable/);
   assert.equal(Number(address.headers.get('content-length')),chosen.bytes);
 });
+
+test('shared riser refusal over HTTP reports exact shortfall without exposing another quote',async t=>{
+  const {model,request}=await start(t);
+  const postHome=(home,path,key,value)=>request('home/'+home+'/'+path,{
+    method:'POST',headers:{'content-type':'application/json','x-operation':key},
+    body:JSON.stringify(value),
+  });
+  const lotusBig={items:[{room:'kitchen',device:'compact'},{room:'laundry',device:'wash'},
+    {room:'laundry',device:'heat'}],recycling:[]};
+  const pineBig={items:[{room:'kitchen',device:'table'},{room:'laundry',device:'shortwash'}],
+    recycling:['pine-c']};
+  assert.equal((await postHome('lotus','actions/survey','http-lotus-survey',{...lotusBig,revision:0})).status,201);
+  assert.equal((await postHome('lotus','actions/quote','http-lotus-quote',{revision:1})).status,201);
+  assert.equal((await postHome('lotus','actions/schedule','http-lotus-seat',{revision:2,day:'2026-12-14'})).status,201);
+  assert.equal((await postHome('pine','actions/survey','http-pine-survey',{...pineBig,revision:0})).status,201);
+  assert.equal((await postHome('pine','actions/quote','http-pine-quote',{revision:1})).status,201);
+
+  const view=await request('home/pine/roster');
+  assert.equal(view.status,200);
+  const seat=view.data.capacity.segments[0];
+  assert.equal(seat.rating,5000);
+  assert.equal(seat.committed,3210);
+  assert.equal(seat.shortfall,1510);
+  assert.deepEqual(seat.others.map(row=>row.home),['lotus']);
+  assert.equal(/quotation|estimate|takeback|recycling/.test(JSON.stringify(view.data)),false);
+
+  const refused=await postHome('pine','actions/schedule','http-pine-seat',{revision:2,day:'2026-12-14'});
+  assert.equal(refused.status,409);
+  assert.equal(refused.data.code,'capacity');
+  assert.equal(refused.data.facts.shortfall,1510);
+  assert.equal(refused.data.facts.others[0].day,'2026-12-14');
+  assert.equal(/旧电灶|台式双口电灶|应付/.test(refused.data.message),false);
+  const after=await request('home/pine/survey');
+  assert.equal(after.data.state,'quoted');
+  assert.equal(after.data.revision,2);
+  assert.equal(model.history('pine').filter(row=>row.operation==='schedule').length,0);
+  assert.equal(model.workload('2026-12-14').flatMap(row=>row.entries).length,
+    model.roster('lotus').visits.steps.length);
+});

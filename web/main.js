@@ -56,12 +56,18 @@ async function settle() {
     notice(response.reused?'已经取回原回执。':'办理完成。');
     if(!current.signal.aborted) await open(current.id,response.state==='completed'?'proof':current.next);
   } catch(error) {
+    status.removeAttribute('data-capacity-hold');
     if(pending&&(!(error instanceof Fault)||error.status>=500)) {
       notice('未收到办理回执。',true);
       status.append(' ',button('确认原操作',settle));
     } else {
       pending=null;
       notice(error.message,true);
+      if(error.code==='capacity') {
+        notice(error.message+'。保留当前草稿，可改设备后再确认。',true);
+        status.setAttribute('data-capacity-hold','');
+        status.append(' ',button('改换设备',()=>open(current.id,'survey')));
+      } else status.removeAttribute('data-capacity-hold');
       if(error.code==='stale') status.append(' ',button('读取当前版',()=>open(current.id,current.view)));
     }
   } finally {busy=false;}

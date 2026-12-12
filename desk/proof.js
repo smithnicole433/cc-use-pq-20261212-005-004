@@ -1,10 +1,12 @@
 import {home} from '../survey/catalog.js';
+import {allocation} from '../installation/capacity.js';
 
 export function certificate(work,at) {
   return {
     id:work.id,home:home(work.id).title,revision:work.revision,
     signed:at,day:work.visits.day,amount:work.quote.total,
     quotation:work.quote,
+    capacity:work.visits.allocations??allocation(work.plan),
     rows:work.plan.rows.map(({device,title,roomTitle})=>({device,title,roomTitle})),
     recycled:work.plan.recycling.map(item=>item.title),
     work:work.visits.steps.map(row=>({
@@ -27,6 +29,8 @@ export function printable(record) {
     ...record.work.map(task=>[
       task.room,task.title,task.crew,'计划 '+task.time,'已办 '+task.finished,
     ].join(' · ')),
+    '',
+    ...(record.capacity??[]).map(row=>'共享回路 '+row.segment+' 占用 '+row.power+' W'),
     '',
   ].join('\n');
 }

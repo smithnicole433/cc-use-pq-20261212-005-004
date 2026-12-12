@@ -4,6 +4,7 @@ import {inspection} from '../survey/inspection.js';
 import {quote,serviceSteps} from '../quote/breakdown.js';
 import {action,crewLoad,days,schedule,sequence} from '../installation/calendar.js';
 import {choices} from '../survey/choice.js';
+import {allocation,assertCapacity,summary} from '../installation/capacity.js';
 import {dailyBrief,progress,visitText} from '../installation/progress.js';
 import {certificate,printable} from './proof.js';
 
@@ -56,7 +57,8 @@ export function desk(path,clock=()=>new Date()) {
       const result=sequence(id,serviceSteps(row.plan),day,all(),id);
       return {day,ready:result.ready,missing:result.missing??null};
     });
-    return {state:row.state,revision:row.revision,visits:row.visits,choices};
+    return {state:row.state,revision:row.revision,visits:row.visits,choices,
+      capacity:summary(id,row.plan,all())};
   }
   function proof(id) {
     const row=lookup(id);
@@ -79,7 +81,11 @@ export function desk(path,clock=()=>new Date()) {
     if(operation==='schedule'||operation==='move') {
       const expected=operation==='schedule'?'quoted':'scheduled';
       assertRule(current.state===expected,'schedule_state','当前工单状态不能安排或改期');
+      // 排期事务先核共享回路额度再占工队时段：两户几乎同时确认时，
+      // 只有先提交的一户拿到额度与窗口，另一户整单回滚并保留可改草稿。
+      assertCapacity(summary(id,current.plan,all()));
       const visits=schedule(id,serviceSteps(current.plan),input.day,all(),id);
+      visits.allocations=allocation(current.plan);
       return {...current,state:'scheduled',visits};
     }
     if(operation==='cancel') {

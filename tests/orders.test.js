@@ -231,3 +231,118 @@ test('daily handoff aggregates confirmed work without treating partial completio
   assert.equal(crew.until,'10:30');
   assert.equal(work.survey(pine).state,'servicing');
 });
+
+const lotusBig={items:[{room:'kitchen',device:'compact'},{room:'laundry',device:'wash'},
+  {room:'laundry',device:'heat'}],recycling:[]};
+const pineBig={items:[{room:'kitchen',device:'table'},{room:'laundry',device:'shortwash'}],recycling:[]};
+
+test('two households on one building riser each fit alone but not together',t=>{
+  const work=model(t);
+  const lotus=take(work,'lotus');
+  lotus('survey',lotusBig);
+  lotus('quote');
+  assert.equal(work.roster('lotus').capacity.segments[0].required,3210);
+  assert.equal(work.roster('lotus').capacity.segments[0].shortfall,0);
+  lotus('schedule',{day:'2026-12-14'});
+  const pine=take(work,'pine');
+  pine('survey',pineBig);
+  pine('quote');
+  const shared=work.roster('pine').capacity.segments[0];
+  assert.equal(shared.rating,5000);
+  assert.equal(shared.committed,3210);
+  assert.equal(shared.shortfall,1510);
+  assert.equal(shared.households,1);
+  assert.equal(shared.own,0);
+  assert.throws(()=>pine('schedule',{day:'2026-12-14'}),error=>{
+    assert.equal(error.code,'capacity');
+    assert.equal(error.status,409);
+    assert.equal(error.facts.shortfall,1510);
+    assert.equal(error.facts.others[0].home,'lotus');
+    return true;
+  });
+  // 被占的一户保留可修改草稿：勘查与报价还在，未排上门，也没有用工队时段。
+  assert.equal(work.survey('pine').state,'quoted');
+  assert.equal(work.roster('pine').visits,null);
+  assert.equal(work.workload('2026-12-14').flatMap(row=>row.entries).length,
+    work.roster('lotus').visits.steps.length);
+  // 改小设备后同一户可以再确认。
+  pine('survey',{...pineBig,items:[{room:'laundry',device:'shortwash'}]});
+  pine('quote');
+  assert.equal(work.roster('pine').capacity.segments[0].shortfall,0);
+  pine('schedule',{day:'2026-12-14'});
+  assert.equal(work.survey('pine').state,'scheduled');
+});
+
+test('near-simultaneous confirmations give the riser seat to exactly one household',t=>{
+  const work=model(t);
+  const lotus=take(work,'lotus');
+  lotus('survey',lotusBig);
+  lotus('quote');
+  const pine=take(work,'pine');
+  pine('survey',pineBig);
+  pine('quote');
+  const seat={day:'2026-12-14'};
+  const attempt=[
+    ()=>work.operate('lotus','schedule','race-lotus',{...seat,revision:2}),
+    ()=>work.operate('pine','schedule','race-pine',{...seat,revision:2}),
+  ];
+  const settled=attempt.map(fn=>{
+    try {return {ok:true,value:fn()};}
+    catch(error) {return {ok:false,code:error.code,facts:error.facts};}
+  });
+  assert.equal(settled.filter(row=>row.ok).length,1);
+  const loser=settled.find(row=>!row.ok);
+  assert.equal(loser.code,'capacity');
+  assert.ok(loser.facts.shortfall>0);
+  const winner=settled.find(row=>row.ok);
+  assert.equal(winner.value.state,'scheduled');
+  const winnerId=winner.value.id;
+  const loserId=winnerId==='lotus'?'pine':'lotus';
+  assert.equal(work.survey(loserId).state,'quoted');
+  assert.equal(work.roster(loserId).visits,null);
+  const stored=work.roster(winnerId).visits.allocations;
+  assert.deepEqual(stored,[{segment:'riser',power:winnerId==='lotus'?3210:3300}]);
+});
+
+test('cancelling a commitment frees the real remaining riser load for the next household',t=>{
+  const work=model(t);
+  const lotus=take(work,'lotus');
+  lotus('survey',lotusBig);
+  lotus('quote');
+  lotus('schedule',{day:'2026-12-14'});
+  const pine=take(work,'pine');
+  pine('survey',pineBig);
+  pine('quote');
+  requireError('capacity',()=>pine('schedule',{day:'2026-12-14'}));
+  lotus('cancel');
+  assert.equal(work.roster('pine').capacity.segments[0].committed,0);
+  assert.equal(work.roster('pine').capacity.segments[0].shortfall,0);
+  pine('schedule',{day:'2026-12-14'});
+  assert.equal(work.survey('pine').state,'scheduled');
+  assert.equal(work.roster('pine').capacity.segments[0].committed,3300);
+});
+
+test('a started job keeps its riser share and the certificate matches the installed combination',t=>{
+  const work=model(t);
+  const lotus=take(work,'lotus');
+  lotus('survey',lotusBig);
+  lotus('quote');
+  lotus('schedule',{day:'2026-12-14'});
+  lotus('visit',{id:work.roster('lotus').visits.steps[0].id});
+  assert.equal(work.survey('lotus').state,'servicing');
+  requireError('cancel_state',()=>lotus('cancel'));
+  const pine=take(work,'pine');
+  pine('survey',pineBig);
+  pine('quote');
+  // 已开工的一户继续占用额度，晚来的确认无法把它挤掉。
+  requireError('capacity',()=>pine('schedule',{day:'2026-12-14'}));
+  assert.equal(work.roster('lotus').capacity.segments[0].committed,3210);
+  for(const row of work.roster('lotus').visits.steps) {
+    if(!work.roster('lotus').visits.steps.find(task=>task.id===row.id).completed) lotus('visit',{id:row.id});
+  }
+  const slip=work.proof('lotus');
+  assert.deepEqual(slip.capacity,[{segment:'riser',power:3210}]);
+  assert.deepEqual(slip.rows.map(row=>row.device).sort(),['compact','heat','wash']);
+  assert.ok(slip.work.every(row=>row.finished===slip.signed));
+  assert.match(work.printable('lotus'),/共享回路 riser 占用 3210 W/);
+});

@@ -24,9 +24,15 @@ export const goods=[
 const room=(id,title,categories,width,depth,sockets,water,circuit)=>{
   return {id,title,categories,width,depth,sockets,water,circuit};
 };
+// 楼栋给共享回路核定的总额度。同一栋楼的多户接入同一段回路，共用一份额度。
+const segment=(id,title,rating)=>({id,title,rating});
+const buildingSegments={
+  '荷花里':[segment('riser','楼栋共享回路',5000)],
+};
 export const homes=[
   {id:'lotus',title:'荷花里二室',building:'荷花里',floor:4,door:770,turn:710,
     circuits:{base:3400,kitchen:3800},
+    routes:{base:'riser',kitchen:'riser'},
     rooms:[
       room('kitchen','厨房',['fridge','cooker'],790,720,['ground','heavy'],[], 'kitchen'),
       room('laundry','生活阳台',['washer','dryer'],650,680,['ground'],['cold','drain'],'base'),
@@ -34,21 +40,26 @@ export const homes=[
     ],
     old:[{id:'lotus-w',title:'旧洗衣机',category:'washer',room:'laundry',credit:8500},
          {id:'lotus-f',title:'旧冰箱',category:'fridge',room:'kitchen',credit:12000}]},
-  {id:'pine',title:'松涛阁小户',building:'松涛阁',floor:8,door:685,turn:575,
+  {id:'pine',title:'荷花里高层小户',building:'荷花里',floor:8,door:685,turn:575,
     circuits:{base:2200,kitchen:2400},
+    routes:{base:'riser',kitchen:'riser'},
     rooms:[
       room('kitchen','厨房',['fridge','cooker'],675,590,['ground'],[],'kitchen'),
       room('laundry','洗衣角',['washer','dryer'],590,580,['ground'],['cold'],'base'),
     ],
     old:[{id:'pine-c',title:'旧电灶',category:'cooker',room:'kitchen',credit:7500}]},
   {id:'embankment',title:'河堤家属院',building:'河堤家属院',floor:2,door:700,turn:695,
-    circuits:{base:2000,kitchen:3200},
+    circuits:{base:2000,kitchen:3200},routes:{},
     rooms:[
       room('laundry','生活阳台',['washer','dryer'],685,710,['ground'],['cold','drain'],'base'),
       room('kitchen','厨房',['fridge','cooker'],690,720,['ground','heavy'],[],'kitchen'),
     ],
     old:[{id:'bank-f',title:'旧冰箱',category:'fridge',room:'kitchen',credit:9500}]},
 ];
+export function segmentsFor(place) {
+  return buildingSegments[place.building]??[];
+}
+
 
 export function home(id) {
   const row=homes.find(item=>item.id===id);

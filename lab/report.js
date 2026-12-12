@@ -50,6 +50,27 @@ function trafficTable(report) {
   return lines;
 }
 
+function quotaSection(quota) {
+  const lines = ['## 同楼共享回路额度确认','',
+    '预置同楼一户先拿到额度与窗口，再从浏览器打开受影响住户的确认。',
+    '度量范围：打开可用额度 → 给出确认或被占结果。','',
+    '| 构建 | 新增脚本与业务数据实传字节 | 预算 | 请求数 |',
+    '| --- | ---: | ---: | ---: |',
+    '| 整包 | '+format(quota.single.bytes)+' | '+format(quota.single.budget)+' | '+quota.single.requests+' |',
+    '| 拆包 | '+format(quota.split.bytes)+' | '+format(quota.split.budget)+' | '+quota.split.requests+' |',
+    '',
+    '| 请求 | 方法 | 状态 | 类别 | 传输字节 |','| --- | --- | --- | --- | ---: |'];
+  for (const row of quota.requests) {
+    lines.push('| '+[row.path,row.method,row.status??'—',row.category,format(row.wire)].join(' | ')+' |');
+  }
+  const {states,allocation,booked}=quota.outcome;
+  lines.push('',
+    '结果：同楼另一户 '+states.lotus+'，受影响住户 '+states.pine+'（'+booked+'）。',
+    '受影响住户确认后实际占用 '+allocation.map(row=>row.segment+' '+row.power+' W').join('、')+'。',
+    '另一户的完整报价与旧机流水没有进入这条路径。','');
+  return lines;
+}
+
 export function markdown(report) {
   const {standard,single,split,chromium} = report;
   const lines = [
@@ -73,6 +94,7 @@ export function markdown(report) {
   }
   lines.push('## 办理结果','','完工凭据工作版 '+split.outcome.proof.revision+'。',
     '失败改期保留原计划。两种构建的旧机回收、完工任务和应付金额一致。','');
+  if(report.quota) lines.push(...quotaSection(report.quota));
   return lines.join('\n');
 }
 
